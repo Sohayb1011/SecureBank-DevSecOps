@@ -1,0 +1,132 @@
+
+name: SecureBank DevSecOps Pipeline
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+    branches: [main, master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  security-pipeline:
+    name: SecureBank Security Pipeline
+    runs-on: ubuntu-latest
+
+    steps:
+      # 1. Get project source code
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      # 2. Install Python
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.10'
+
+      # 3. Install application dependencies
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r app/requirements.txt
+
+      # 4. Automated tests
+      - name: Run tests
+        run: |
+          python -m pytest -v tests/
+
+      # 5. Detect exposed secrets
+      - name: Gitleaks Secret Scan
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      # 6. Static Application Security Testing
+      - name: Semgrep SAST
+        uses: semgrep/semgrep-action@v1
+        with:
+          config: auto
+
+      # 7. Dependency and filesystem vulnerability scan
+      - name: Trivy Filesystem Scan
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          scan-type: fs
+          scan-ref: .
+          severity: CRITICAL,HIGH
+          format: table
+          exit-code: '0'
+
+      # 8. Infrastructure security scan
+      - name: Checkov IaC Scan
+        uses: bridgecrewio/checkov-action@v12
+        with:
+          file: Dockerfile
+          framework: dockerfile
+          soft_fail: false
+
+      # 9. Build Docker image
+      - name: Build Docker Image
+        run: |
+          docker build -t securebank:v1 .
+
+      # 10. Container vulnerability scan
+      - name: Trivy Container Scan
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          image-ref: securebank:v1
+          format: table
+          severity: CRITICAL
+          exit-code: '1'
+
+      # 11. Generate Software Bill of Materials
+      - name: Generate SBOM
+        uses: anchore/sbom-action@v0
+        with:
+          image: securebank:v1
+          format: cyclonedx-json
+          output-file: reports/sbom.json
+
+      # 12. Start application for DAST
+      - name: Start SecureBank
+        run: |
+          docker run -d --name securebank -p 5000:5000 \
+            -e APP_HOST=0.0.0.0 securebank:v1
+
+          for i in {1..30}; do
+            if curl -fsS http://127.0.0.1:5000/health; then
+              echo "SecureBank is ready"
+              exit 0
+            fi
+            sleep 2
+          done
+
+          echo "SecureBank failed to start"
+          docker logs securebank
+          exit 1
+
+      # 13. Dynamic Application Security Testing
+      - name: OWASP ZAP Baseline Scan
+        uses: zaproxy/action-baseline@v0.15.0
+        with:
+          target: 'http://127.0.0.1:5000'
+          fail_action: false
+          allow_issue_writing: false
+          artifact_name: zap-security-report
+
+      # 14. Upload generated reports
+      - name: Upload Security Reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: securebank-security-reports
+          path: |
+            reports/
+            report_html.html
+            report_md.md
+            report_json.json
+          if-no-files-found: warn
+
