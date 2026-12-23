@@ -82,7 +82,13 @@ jobs:
           severity: CRITICAL
           exit-code: '1'
 
+      - name: Prepare reports directory
+        run: mkdir -p reports
+
       # 11. Generate Software Bill of Materials
+      - name: Prepare reports directory
+        run: mkdir -p reports
+
       - name: Generate SBOM
         uses: anchore/sbom-action@v0
         with:
