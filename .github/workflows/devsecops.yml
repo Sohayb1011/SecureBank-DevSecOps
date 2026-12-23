@@ -52,7 +52,7 @@ jobs:
 
       # 7. Dependency and filesystem vulnerability scan
       - name: Trivy Filesystem Scan
-        uses: aquasecurity/trivy-action@0.28.0
+        uses: aquasecurity/trivy-action@v0.36.0
         with:
           scan-type: fs
           scan-ref: .
@@ -75,7 +75,7 @@ jobs:
 
       # 10. Container vulnerability scan
       - name: Trivy Container Scan
-        uses: aquasecurity/trivy-action@0.28.0
+        uses: aquasecurity/trivy-action@v0.36.0
         with:
           image-ref: securebank:v1
           format: table
