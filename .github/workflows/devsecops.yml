@@ -48,12 +48,14 @@ jobs:
 
       # 6. Static Application Security Testing
       - name: Semgrep SAST
-        uses: semgrep/semgrep-action@v1
-        with:
-          config: auto
+        run: |
+          docker run --rm \
+            -v "$PWD:/src" \
+            semgrep/semgrep:latest \
+            semgrep scan --config auto /src
 
       # 7. Dependency and filesystem vulnerability scan
-      - name: Trivy Filesystem Scan
+      - name: Trivy Filesystem Scan      
         uses: aquasecurity/trivy-action@v0.36.0
         with:
           scan-type: fs
