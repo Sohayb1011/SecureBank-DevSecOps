@@ -35,6 +35,8 @@ jobs:
 
       # 4. Automated tests
       - name: Run tests
+        env:
+          SECRET_KEY: ci-test-secret-key-not-for-production
         run: |
           python -m pytest -v tests/
 
