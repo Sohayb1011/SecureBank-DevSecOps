@@ -98,9 +98,13 @@ jobs:
 
       # 12. Start application for DAST
       - name: Start SecureBank
+        env:
+          SECRET_KEY: ci-test-secret-key-not-for-production
         run: |
           docker run -d --name securebank -p 5000:5000 \
-            -e APP_HOST=0.0.0.0 securebank:v1
+            -e APP_HOST=0.0.0.0 \
+            -e SECRET_KEY="$SECRET_KEY" \
+            securebank:v1
 
           for i in {1..30}; do
             if curl -fsS http://127.0.0.1:5000/health; then
