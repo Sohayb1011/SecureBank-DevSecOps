@@ -1,9 +1,33 @@
+
 import os
 import sqlite3
-from flask import Flask, request, jsonify
+from flask import Flask, request, jsonify, session
 from werkzeug.security import generate_password_hash, check_password_hash
-
+from flask_limiter import Limiter
+from flask_limiter.util import get_remote_address
 app = Flask(__name__)
+@app.after_request
+def add_security_headers(response):
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["X-Frame-Options"] = "DENY"
+    response.headers["Content-Security-Policy"] = "default-src 'self'"
+    response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+    response.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
+    return response
+
+limiter = Limiter(
+    get_remote_address,
+    app=app,
+    default_limits=[]
+)
+app.secret_key = os.environ.get("SECRET_KEY")
+
+if not app.secret_key:
+    raise RuntimeError("SECRET_KEY environment variable is required")
+
+app.config["SESSION_COOKIE_HTTPONLY"] = True
+app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
+app.config["SESSION_COOKIE_SECURE"] = os.environ.get("COOKIE_SECURE", "false").lower() == "true"
 
 app.config["DATABASE"] = os.path.join(
     os.path.dirname(__file__), "securebank.db"
@@ -14,6 +38,7 @@ def get_db():
     conn = sqlite3.connect(app.config["DATABASE"])
     conn.row_factory = sqlite3.Row
     return conn
+
 
 def init_db():
     with get_db() as conn:
@@ -61,13 +86,19 @@ def register():
                 "INSERT INTO users (username, password) VALUES (?, ?)",
                 (username, hashed_password)
             )
-        return jsonify({"message": "Account created successfully"}), 201
+
+        return jsonify({
+            "message": "Account created successfully"
+        }), 201
 
     except sqlite3.IntegrityError:
-        return jsonify({"error": "Username already exists"}), 409
+        return jsonify({
+            "error": "Username already exists"
+        }), 409
 
 
 @app.route("/login", methods=["POST"])
+@limiter.limit("5 per minute")
 def login():
     data = request.get_json(silent=True) or {}
 
@@ -81,16 +112,33 @@ def login():
         ).fetchone()
 
     if user and check_password_hash(user["password"], password):
+        session.clear()
+        session["user_id"] = user["id"]
+
         return jsonify({
             "message": "Login successful",
             "user_id": user["id"]
         }), 200
 
-    return jsonify({"error": "Invalid credentials"}), 401
+    return jsonify({
+        "error": "Invalid credentials"
+    }), 401
 
 
 @app.route("/api/balance/<int:user_id>")
 def balance(user_id):
+    logged_user_id = session.get("user_id")
+
+    if logged_user_id is None:
+        return jsonify({
+            "error": "Authentication required"
+        }), 401
+
+    if logged_user_id != user_id:
+        return jsonify({
+            "error": "Access forbidden"
+        }), 403
+
     with get_db() as conn:
         user = conn.execute(
             "SELECT username, balance FROM users WHERE id = ?",
@@ -98,7 +146,9 @@ def balance(user_id):
         ).fetchone()
 
     if not user:
-        return jsonify({"error": "User not found"}), 404
+        return jsonify({
+            "error": "User not found"
+        }), 404
 
     return jsonify({
         "username": user["username"],
@@ -108,4 +158,9 @@ def balance(user_id):
 
 if __name__ == "__main__":
     init_db()
-    app.run(host=os.environ.get("APP_HOST", "127.0.0.1"), port=5000, debug=False)
+    app.run(
+        host=os.environ.get("APP_HOST", "127.0.0.1"),
+        port=5000,
+        debug=False
+    )
+
